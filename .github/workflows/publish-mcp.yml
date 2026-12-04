@@ -1,0 +1,27 @@
+name: Publish to MCP Registry
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify public release bundle and publisher
+        run: |
+          set -euo pipefail
+          curl -fsSL "$(jq -r '.packages[0].identifier' server.json)" -o release.mcpb
+          echo "$(jq -r '.packages[0].fileSha256' server.json)  release.mcpb" | sha256sum -c -
+          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/download/v1.8.21/mcp-publisher_linux_amd64.tar.gz -o publisher.tar.gz
+          echo 'ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59  publisher.tar.gz' | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher validate server.json
+      - name: Publish using GitHub OIDC
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json

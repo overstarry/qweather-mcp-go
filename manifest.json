@@ -1,0 +1,42 @@
+{
+  "manifest_version": "0.3",
+  "name": "qweather-mcp-go",
+  "display_name": "QWeather MCP Go",
+  "version": "2.0.0",
+  "description": "QWeather forecasts, current conditions, alerts, air quality and daily life indices.",
+  "author": {"name": "overstarry"},
+  "repository": {"type": "git", "url": "https://github.com/overstarry/qweather-mcp-go"},
+  "compatibility": {"platforms": ["darwin", "linux", "win32"]},
+  "server": {
+    "type": "binary",
+    "entry_point": "server/qweather",
+    "mcp_config": {
+      "command": "${__dirname}/server/qweather",
+      "args": ["-t", "stdio"],
+      "env": {
+        "QWEATHER_API_BASE": "${user_config.QWEATHER_API_BASE}",
+        "QWEATHER_API_KEY": "${user_config.QWEATHER_API_KEY}"
+      },
+      "platform_overrides": {
+        "linux": {"command": "${__dirname}/server/qweather-linux"},
+        "win32": {"command": "${__dirname}/server/qweather.exe"}
+      }
+    }
+  },
+  "user_config": {
+    "QWEATHER_API_BASE": {
+      "type": "string",
+      "title": "QWeather API base URL",
+      "description": "Enter https:// followed by your personal QWeather API Host, without a trailing slash.",
+      "required": true,
+      "sensitive": true
+    },
+    "QWEATHER_API_KEY": {
+      "type": "string",
+      "title": "QWeather API key",
+      "description": "Enter your API key from the QWeather console.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

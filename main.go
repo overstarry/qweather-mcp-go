@@ -46,7 +46,7 @@ func main() {
 	// Create MCP server
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "qweather",
-		Version: "1.0.0",
+		Version: "2.0.0",
 	}, nil)
 
 	// Register tools

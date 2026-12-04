@@ -1,0 +1,37 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.overstarry/qweather-mcp-go",
+  "title": "QWeather MCP Go",
+  "description": "QWeather forecasts, current conditions, alerts, air quality and daily life indices.",
+  "repository": {
+    "url": "https://github.com/overstarry/qweather-mcp-go",
+    "source": "github"
+  },
+  "version": "2.0.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/overstarry/qweather-mcp-go/releases/download/v2.0.0/qweather-mcp-go.mcpb",
+      "fileSha256": "6951a66b04a87c5d91a8f94b3b4f1ea2c9d9963e2c16604232af55cf1c093f90",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "QWEATHER_API_BASE",
+          "description": "Enter https:// followed by your personal QWeather API Host, without a trailing slash.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "QWEATHER_API_KEY",
+          "description": "Enter your API key from the QWeather console.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
