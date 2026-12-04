@@ -59,7 +59,7 @@ func main() {
 	ctx := context.Background()
 	switch transport {
 	case "stdio":
-		fmt.Println("QWeather MCP server running on stdio transport")
+		log.Println("QWeather MCP server running on stdio transport")
 		if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil {
 			log.Fatal(err)
 		}

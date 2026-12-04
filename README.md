@@ -28,6 +28,8 @@ All four tools accept `cityName`. The server resolves the city with GeoAPI and s
 
 ## Running Methods
 
+Building from source requires Go 1.26 or later.
+
 This project supports two running modes:
 
 1. **stdio mode**: Communicate with clients through standard input and output

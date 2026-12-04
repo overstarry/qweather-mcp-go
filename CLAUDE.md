@@ -43,7 +43,7 @@ qweather-mcp-go is an MCP (Model Context Protocol) server implementation that pr
 
 ### Docker
 - `docker build -t qweather-mcp-go .` - Build Docker image
-- Uses multi-stage build with golang:1.23-alpine and debian:bookworm-slim
+- Uses multi-stage build with golang:1.26-alpine and alpine:latest
 
 ## Architecture
 
@@ -87,10 +87,10 @@ qweather-mcp-go is an MCP (Model Context Protocol) server implementation that pr
 - **Stdio**: Standard input/output communication
 - **SSE**: `http://localhost:PORT/sse` - Server-Sent Events endpoint
 - **Streamable HTTP**: `http://localhost:PORT` - Streamable HTTP endpoint with native MCP over HTTP support
-  - Uses the official `NewStreamableHTTPServer` implementation from mcp-go v0.37.0
+  - Uses the `NewStreamableHTTPHandler` implementation from the official Go SDK
 
 ### Key Implementation Details
-- MCP server uses the official `github.com/modelcontextprotocol/go-sdk v1.0.0` framework
+- MCP server uses the official `github.com/modelcontextprotocol/go-sdk v1.9.0` framework
 - API client includes configurable timeout (10s default) and logging levels
 - All tools validate input parameters and return structured MCP responses
 - Use GeoAPI coordinates (latitude first, two decimals) for `/weather/v1/{current,daily,hourly}` and `/weatheralert/v1/current`. Request local time and numeric days or hours.

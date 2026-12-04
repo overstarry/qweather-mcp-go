@@ -73,3 +73,16 @@ func TestLoggingHandler_DefaultStatusCode200(t *testing.T) {
 		t.Fatalf("logs missing status code: %q", logs)
 	}
 }
+
+func TestLoggingHandlerFlushesEventStream(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	handler := LoggingHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/sse", nil))
+	if !recorder.Flushed {
+		t.Fatal("event stream was not flushed")
+	}
+}

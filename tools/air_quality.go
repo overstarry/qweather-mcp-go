@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -62,8 +63,8 @@ func handleAirQuality(client *api.Client, input AirQualityInput) (AirQualityOutp
 	}
 
 	if airQualityData.Code == "unknown" && len(airQualityData.Indexes) > 0 {
-		fmt.Printf("API returned status code 'unknown', but indexes array is not empty. Data is valid, continuing to process request\n")
-		fmt.Printf("Data structure analysis: API response contains %d air quality indexes\n", len(airQualityData.Indexes))
+		fmt.Fprintf(os.Stderr, "API returned status code 'unknown', but indexes array is not empty. Data is valid, continuing to process request\n")
+		fmt.Fprintf(os.Stderr, "Data structure analysis: API response contains %d air quality indexes\n", len(airQualityData.Indexes))
 	}
 
 	if len(airQualityData.Indexes) == 0 {
@@ -145,8 +146,8 @@ func handleAirQualityHourly(client *api.Client, input AirQualityHourlyInput) (Ai
 	}
 
 	if airQualityData.Code == "unknown" && len(airQualityData.Hours) > 0 {
-		fmt.Printf("API returned status code 'unknown', but hours array is not empty. Data is valid, continuing to process request\n")
-		fmt.Printf("Data structure analysis: API response contains %d hours of forecast data\n", len(airQualityData.Hours))
+		fmt.Fprintf(os.Stderr, "API returned status code 'unknown', but hours array is not empty. Data is valid, continuing to process request\n")
+		fmt.Fprintf(os.Stderr, "Data structure analysis: API response contains %d hours of forecast data\n", len(airQualityData.Hours))
 	}
 
 	if len(airQualityData.Hours) == 0 {
@@ -238,8 +239,8 @@ func handleAirQualityDaily(client *api.Client, input AirQualityDailyInput) (AirQ
 	}
 
 	if airQualityData.Code == "unknown" && len(airQualityData.Days) > 0 {
-		fmt.Printf("API returned status code 'unknown', but days array is not empty. Data is valid, continuing to process request\n")
-		fmt.Printf("Data structure analysis: API response contains %d days of forecast data\n", len(airQualityData.Days))
+		fmt.Fprintf(os.Stderr, "API returned status code 'unknown', but days array is not empty. Data is valid, continuing to process request\n")
+		fmt.Fprintf(os.Stderr, "Data structure analysis: API response contains %d days of forecast data\n", len(airQualityData.Days))
 	}
 
 	if len(airQualityData.Days) == 0 {

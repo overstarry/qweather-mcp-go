@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -127,10 +128,10 @@ func (c *Client) MakeRequestWithContext(ctx context.Context, endpoint string, pa
 		if len(bodyPreview) > MaxLogBodyLength {
 			bodyPreview = bodyPreview[:MaxLogBodyLength] + "... (truncated)"
 		}
-		fmt.Printf("API Response [%s]: Status=%d, Body=%s\n", endpoint, resp.StatusCode, bodyPreview)
+		fmt.Fprintf(os.Stderr, "API Response [%s]: Status=%d, Body=%s\n", endpoint, resp.StatusCode, bodyPreview)
 	} else if c.LogLevel >= LogLevelInfo {
 		// Output only status code and endpoint at info level
-		fmt.Printf("API Response [%s]: Status=%d\n", endpoint, resp.StatusCode)
+		fmt.Fprintf(os.Stderr, "API Response [%s]: Status=%d\n", endpoint, resp.StatusCode)
 	}
 
 	return body, nil
@@ -319,7 +320,7 @@ func (c *Client) GetAirQuality(lat, lon string) (*AirQualityResponse, error) {
 	if err := json.Unmarshal(data, &response); err != nil {
 		if c.LogLevel >= LogLevelError {
 			rawData := string(data)
-			fmt.Printf("Error parsing air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
+			fmt.Fprintf(os.Stderr, "Error parsing air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
 		}
 		return nil, fmt.Errorf("failed to parse air quality data: %w", err)
 	}
@@ -327,7 +328,7 @@ func (c *Client) GetAirQuality(lat, lon string) (*AirQualityResponse, error) {
 	// Check if Code field is empty and handle it consistently
 	if response.Code == "" {
 		if c.LogLevel >= LogLevelInfo {
-			fmt.Printf("WARNING: Empty Code field in AirQualityResponse\n")
+			fmt.Fprintf(os.Stderr, "WARNING: Empty Code field in AirQualityResponse\n")
 		}
 		// Empty code is treated as unknown/invalid response
 		if len(response.Indexes) == 0 {
@@ -353,7 +354,7 @@ func (c *Client) GetAirQualityHourly(lat, lon string) (*AirQualityHourlyResponse
 	if err := json.Unmarshal(data, &response); err != nil {
 		if c.LogLevel >= LogLevelError {
 			rawData := string(data)
-			fmt.Printf("Error parsing hourly air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
+			fmt.Fprintf(os.Stderr, "Error parsing hourly air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
 		}
 		return nil, fmt.Errorf("failed to parse hourly air quality data: %w", err)
 	}
@@ -361,7 +362,7 @@ func (c *Client) GetAirQualityHourly(lat, lon string) (*AirQualityHourlyResponse
 	// Check if Code field is empty and handle it consistently
 	if response.Code == "" {
 		if c.LogLevel >= LogLevelInfo {
-			fmt.Printf("WARNING: Empty Code field in AirQualityHourlyResponse\n")
+			fmt.Fprintf(os.Stderr, "WARNING: Empty Code field in AirQualityHourlyResponse\n")
 		}
 		// Empty code is treated as unknown/invalid response
 		if len(response.Hours) == 0 {
@@ -390,7 +391,7 @@ func (c *Client) GetAirQualityDaily(lat, lon string) (*AirQualityDailyResponse, 
 	if err := json.Unmarshal(data, &response); err != nil {
 		if c.LogLevel >= LogLevelError {
 			rawData := string(data)
-			fmt.Printf("Error parsing daily air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
+			fmt.Fprintf(os.Stderr, "Error parsing daily air quality data: %v, raw data: %s\n", err, rawData[:min(len(rawData), maxErrorLogLength)])
 		}
 		return nil, fmt.Errorf("failed to parse daily air quality data: %w", err)
 	}
@@ -398,7 +399,7 @@ func (c *Client) GetAirQualityDaily(lat, lon string) (*AirQualityDailyResponse, 
 	// Check if Code field is empty and handle it consistently
 	if response.Code == "" {
 		if c.LogLevel >= LogLevelInfo {
-			fmt.Printf("WARNING: Empty Code field in AirQualityDailyResponse\n")
+			fmt.Fprintf(os.Stderr, "WARNING: Empty Code field in AirQualityDailyResponse\n")
 		}
 		// Empty code is treated as unknown/invalid response
 		if len(response.Days) == 0 {
