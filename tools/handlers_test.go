@@ -10,113 +10,70 @@ import (
 	"github.com/overstarry/qweather-mcp-go/api"
 )
 
-func TestHandleWeatherNow_Success(t *testing.T) {
+func weatherClient(t *testing.T, endpoint, query, body string) *api.Client {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/geo/v2/city/lookup":
-			json.NewEncoder(w).Encode(api.LocationResponse{
-				Code: "200",
-				Location: []api.Location{{
-					Name: "Beijing", ID: "101010100", Lat: "39.90", Lon: "116.41", Adm1: "Beijing", Adm2: "Beijing",
-				}},
-			})
-		case "/v7/weather/now":
-			resp := api.WeatherNowResponse{Code: "200", UpdateTime: "2024-01-01T12:00+08:00"}
-			resp.Now.Temp = "20"
-			resp.Now.FeelsLike = "18"
-			resp.Now.Text = "Sunny"
-			resp.Now.WindDir = "North"
-			resp.Now.WindScale = "3"
-			resp.Now.Humidity = "50"
-			resp.Now.Precip = "0"
-			resp.Now.Pressure = "1013"
-			resp.Now.Vis = "10"
-			json.NewEncoder(w).Encode(resp)
-		default:
-			http.NotFound(w, r)
+		if r.URL.Path == "/geo/v2/city/lookup" {
+			if r.URL.Query().Get("location") != "Beijing" {
+				t.Errorf("unexpected lookup: %s", r.URL)
+			}
+			w.Write([]byte(`{"code":"200","location":[{"name":"Beijing","lat":"39.9042","lon":"116.4074"}]}`))
+			return
 		}
+		if r.URL.Path != endpoint+"/39.90/116.41" || r.URL.RawQuery != query {
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(body))
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return api.NewClient(server.URL, "test-key")
+}
 
-	client := api.NewClient(server.URL, "test-key")
-	out, err := handleWeatherNow(client, WeatherNowInput{CityName: "Beijing"})
+func checkReport(t *testing.T, report string, err error, expected ...string) {
+	t.Helper()
 	if err != nil {
-		t.Fatalf("handleWeatherNow failed: %v", err)
+		t.Fatal(err)
 	}
-	if !strings.Contains(out.WeatherInfo, "Current Weather - Beijing") {
-		t.Fatalf("WeatherInfo = %q, want to contain %q", out.WeatherInfo, "Current Weather - Beijing")
-	}
-	if !strings.Contains(out.WeatherInfo, "Temperature: 20°C") {
-		t.Fatalf("WeatherInfo = %q, want to contain %q", out.WeatherInfo, "Temperature: 20°C")
+	for _, want := range expected {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q in %q", want, report)
+		}
 	}
 }
 
-func TestHandleWeatherForecast_DefaultDays(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/geo/v2/city/lookup":
-			json.NewEncoder(w).Encode(api.LocationResponse{
-				Code: "200",
-				Location: []api.Location{{
-					Name: "Beijing", ID: "101010100", Lat: "39.90", Lon: "116.41", Adm1: "Beijing", Adm2: "Beijing",
-				}},
-			})
-		case "/v7/weather/3d":
-			resp := api.WeatherDailyResponse{Code: "200", UpdateTime: "2024-01-01T12:00+08:00"}
-			resp.Daily = append(resp.Daily, struct {
-				FxDate         string `json:"fxDate"`
-				Sunrise        string `json:"sunrise"`
-				Sunset         string `json:"sunset"`
-				Moonrise       string `json:"moonrise"`
-				Moonset        string `json:"moonset"`
-				MoonPhase      string `json:"moonPhase"`
-				MoonPhaseIcon  string `json:"moonPhaseIcon"`
-				TempMax        string `json:"tempMax"`
-				TempMin        string `json:"tempMin"`
-				IconDay        string `json:"iconDay"`
-				TextDay        string `json:"textDay"`
-				IconNight      string `json:"iconNight"`
-				TextNight      string `json:"textNight"`
-				Wind360Day     string `json:"wind360Day"`
-				WindDirDay     string `json:"windDirDay"`
-				WindScaleDay   string `json:"windScaleDay"`
-				WindSpeedDay   string `json:"windSpeedDay"`
-				Wind360Night   string `json:"wind360Night"`
-				WindDirNight   string `json:"windDirNight"`
-				WindScaleNight string `json:"windScaleNight"`
-				WindSpeedNight string `json:"windSpeedNight"`
-				Humidity       string `json:"humidity"`
-				Precip         string `json:"precip"`
-				Pressure       string `json:"pressure"`
-				Vis            string `json:"vis"`
-				Cloud          string `json:"cloud"`
-				UvIndex        string `json:"uvIndex"`
-			}{
-				FxDate: "2024-01-02", TempMin: "10", TempMax: "20", TextDay: "Sunny", TextNight: "Clear", Sunrise: "06:00", Sunset: "18:00",
-				Precip: "0", Humidity: "50", WindDirDay: "N", WindScaleDay: "3", WindDirNight: "N", WindScaleNight: "2", UvIndex: "2",
-			})
-			json.NewEncoder(w).Encode(resp)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
+func TestHandleWeatherNow_Success(t *testing.T) {
+	client := weatherClient(t, "/weather/v1/current", "localTime=true", `{
+ "metadata":{"attributions":["Source A"]},"validTime":"2026-10-10T10:00+08:00",
+ "condition":{"text":"Clear"},"temperature":{"value":0,"unit":"°C"},
+ "humidity":0.69,"visibility":{"value":12500,"unit":"m"},
+ "precipitation":{"amount":{"value":0,"unit":"mm"}}}`)
+	out, err := handleWeatherNow(client, WeatherNowInput{CityName: "Beijing"})
+	checkReport(t, out.WeatherInfo, err, "Current Weather - Beijing", "0°C", "69%", "12500m", "0mm", "Clear", "Source A", "2026-10-10T10:00+08:00")
+}
 
-	client := api.NewClient(server.URL, "test-key")
-	out, err := handleWeatherForecast(client, WeatherForecastInput{CityName: "Beijing"})
-	if err != nil {
-		t.Fatalf("handleWeatherForecast failed: %v", err)
-	}
-	if !strings.Contains(out.ForecastInfo, "3 Day Weather Forecast - Beijing") {
-		t.Fatalf("ForecastInfo = %q, want to contain %q", out.ForecastInfo, "3 Day Weather Forecast - Beijing")
+func TestHandleWeatherForecast(t *testing.T) {
+	for _, tc := range []struct{ days, count string }{{"", "3"}, {"3d", "3"}, {"7d", "7"}, {"10d", "10"}} {
+		t.Run("days="+tc.days, func(t *testing.T) {
+			client := weatherClient(t, "/weather/v1/daily", "days="+tc.count+"&localTime=true", `{"days":[{
+ "forecastStartTime":"2026-10-10T00:00+08:00",
+ "temperatureMin":{"value":-1,"unit":"°C"},"temperatureMax":{"value":12,"unit":"°C"},
+ "daytime":{"condition":{"text":"Sunny"},"humidity":0.4},
+ "nighttime":{"condition":{"text":"Rain"},"precipitation":{"amount":{"value":2,"unit":"mm"}}},
+ "uvIndexMax":0}]}`)
+			out, err := handleWeatherForecast(client, WeatherForecastInput{CityName: "Beijing", Days: tc.days})
+			checkReport(t, out.ForecastInfo, err, tc.count+" Day Weather Forecast - Beijing", "Date: 2026-10-10", "-1°C ~ 12°C", "Day: Sunny", "Night: Rain", "40%", "2mm", "Max UV Index: 0")
+		})
 	}
 }
 
 func TestHandleWeatherForecast_InvalidDays(t *testing.T) {
-	client := api.NewClient("http://example.com", "test-key")
-	_, err := handleWeatherForecast(client, WeatherForecastInput{CityName: "Beijing", Days: "5d"})
-	if err == nil {
-		t.Fatal("expected error, got nil")
+	for _, days := range []string{"15d", "30d", "5d"} {
+		_, err := handleWeatherForecast(nil, WeatherForecastInput{CityName: "Beijing", Days: days})
+		if err == nil || !strings.Contains(err.Error(), "invalid days parameter") {
+			t.Errorf("days=%q: %v", days, err)
+		}
 	}
 }
 
@@ -166,56 +123,16 @@ func TestHandleMinutelyPrecipitation_Success(t *testing.T) {
 	}
 }
 
-func TestHandleHourlyForecast_DefaultHours(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/geo/v2/city/lookup":
-			json.NewEncoder(w).Encode(api.LocationResponse{
-				Code: "200",
-				Location: []api.Location{{
-					Name: "Beijing", ID: "101010100", Lat: "39.90", Lon: "116.41", Adm1: "Beijing", Adm2: "Beijing",
-				}},
-			})
-		case "/v7/weather/24h":
-			resp := api.HourlyResponse{Code: "200", UpdateTime: "2024-01-01T12:00+08:00"}
-			resp.Hourly = append(resp.Hourly, struct {
-				FxTime    string `json:"fxTime"`
-				Temp      string `json:"temp"`
-				Icon      string `json:"icon"`
-				Text      string `json:"text"`
-				Wind360   string `json:"wind360"`
-				WindDir   string `json:"windDir"`
-				WindScale string `json:"windScale"`
-				WindSpeed string `json:"windSpeed"`
-				Humidity  string `json:"humidity"`
-				Precip    string `json:"precip"`
-				Pressure  string `json:"pressure"`
-				Cloud     string `json:"cloud"`
-				Dew       string `json:"dew"`
-			}{
-				FxTime: "2024-01-01T13:00+08:00", Temp: "20", Text: "Sunny", WindDir: "North", WindScale: "3", WindSpeed: "10",
-				Humidity: "50", Precip: "0", Pressure: "1013", Cloud: "10", Dew: "5",
-			})
-			json.NewEncoder(w).Encode(resp)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	client := api.NewClient(server.URL, "test-key")
-	out, err := handleHourlyForecast(client, HourlyForecastInput{CityName: "Beijing"})
-	if err != nil {
-		t.Fatalf("handleHourlyForecast failed: %v", err)
-	}
-	if !strings.Contains(out.HourlyInfo, "24 Hour Weather Forecast - Beijing") {
-		t.Fatalf("HourlyInfo = %q, want to contain %q", out.HourlyInfo, "24 Hour Weather Forecast - Beijing")
-	}
-	if !strings.Contains(out.HourlyInfo, "Cloud Cover: 10%") {
-		t.Fatalf("HourlyInfo = %q, want to contain %q", out.HourlyInfo, "Cloud Cover: 10%")
-	}
-	if !strings.Contains(out.HourlyInfo, "Dew Point: 5°C") {
-		t.Fatalf("HourlyInfo = %q, want to contain %q", out.HourlyInfo, "Dew Point: 5°C")
+func TestHandleHourlyForecast(t *testing.T) {
+	for _, tc := range []struct{ hours, count string }{{"", "24"}, {"24h", "24"}, {"72h", "72"}, {"168h", "168"}} {
+		t.Run("hours="+tc.hours, func(t *testing.T) {
+			client := weatherClient(t, "/weather/v1/hourly", "hours="+tc.count+"&localTime=true", `{"hours":[{
+ "forecastTime":"2026-10-10T11:00+08:00","temperature":{"value":10.5,"unit":"°C"},
+ "wind":{"speed":{"value":4.3,"unit":"m/s"},"scale":3,"direction":{"compass":"nw"}},
+ "cloudCover":0,"humidity":0.93,"dewPoint":{"value":8,"unit":"°C"}}]}`)
+			out, err := handleHourlyForecast(client, HourlyForecastInput{CityName: "Beijing", Hours: tc.hours})
+			checkReport(t, out.HourlyInfo, err, tc.count+" Hour Weather Forecast - Beijing", "2026-10-10T11:00+08:00", "10.5°C", "nw (Force 3, 4.3m/s)", "93%", "Cloud Cover: 0%", "Dew Point: 8°C")
+		})
 	}
 }
 
@@ -228,83 +145,22 @@ func TestHandleHourlyForecast_InvalidHours(t *testing.T) {
 }
 
 func TestHandleWeatherWarning_NoWarnings(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/geo/v2/city/lookup":
-			json.NewEncoder(w).Encode(api.LocationResponse{
-				Code: "200",
-				Location: []api.Location{{
-					Name: "Beijing", ID: "101010100", Lat: "39.90", Lon: "116.41", Adm1: "Beijing", Adm2: "Beijing",
-				}},
-			})
-		case "/v7/warning/now":
-			json.NewEncoder(w).Encode(api.WarningResponse{Code: "200", UpdateTime: "2024-01-01T12:00+08:00"})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	client := api.NewClient(server.URL, "test-key")
-	out, err := handleWeatherWarning(client, WeatherWarningInput{CityName: "Beijing"})
-	if err != nil {
-		t.Fatalf("handleWeatherWarning failed: %v", err)
-	}
-	if !strings.Contains(out.WarningInfo, "has no active weather warnings") {
-		t.Fatalf("WarningInfo = %q, want to contain %q", out.WarningInfo, "has no active weather warnings")
+	for _, body := range []string{`{"metadata":{"zeroResult":true}}`, `{"alerts":[]}`} {
+		client := weatherClient(t, "/weatheralert/v1/current", "localTime=true", body)
+		out, err := handleWeatherWarning(client, WeatherWarningInput{CityName: "Beijing"})
+		checkReport(t, out.WarningInfo, err, "has no active weather warnings")
 	}
 }
 
 func TestHandleWeatherWarning_WithWarning(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/geo/v2/city/lookup":
-			json.NewEncoder(w).Encode(api.LocationResponse{
-				Code: "200",
-				Location: []api.Location{{
-					Name: "Beijing", ID: "101010100", Lat: "39.90", Lon: "116.41", Adm1: "Beijing", Adm2: "Beijing",
-				}},
-			})
-		case "/v7/warning/now":
-			resp := api.WarningResponse{Code: "200", UpdateTime: "2024-01-01T12:00+08:00"}
-			resp.Warning = append(resp.Warning, struct {
-				ID            string `json:"id"`
-				Sender        string `json:"sender"`
-				PubTime       string `json:"pubTime"`
-				Title         string `json:"title"`
-				StartTime     string `json:"startTime"`
-				EndTime       string `json:"endTime"`
-				Status        string `json:"status"`
-				Severity      string `json:"severity"`
-				SeverityColor string `json:"severityColor"`
-				Type          string `json:"type"`
-				TypeName      string `json:"typeName"`
-				Urgency       string `json:"urgency"`
-				Certainty     string `json:"certainty"`
-				Text          string `json:"text"`
-				Related       string `json:"related"`
-			}{
-				Title: "Test Warning", Sender: "Agency", PubTime: "2024-01-01T12:00+08:00", TypeName: "Storm", Severity: "Severe", SeverityColor: "Red",
-				Status: "active", Text: "Stay inside",
-			})
-			json.NewEncoder(w).Encode(resp)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	client := api.NewClient(server.URL, "test-key")
+	client := weatherClient(t, "/weatheralert/v1/current", "localTime=true", `{
+ "metadata":{"attributions":["Agency notice"]},"alerts":[{
+ "headline":"Heavy rain","senderName":"Local agency","issuedTime":"2026-10-10T10:00+08:00",
+ "messageType":{"code":"update"},"eventType":{"name":"Rain"},"color":{"code":"blue"},
+ "severity":"minor","effectiveTime":"2026-10-10T11:00+08:00","expireTime":null,
+ "description":"Rain expected","instruction":"Stay inside"}]}`)
 	out, err := handleWeatherWarning(client, WeatherWarningInput{CityName: "Beijing"})
-	if err != nil {
-		t.Fatalf("handleWeatherWarning failed: %v", err)
-	}
-	if !strings.Contains(out.WarningInfo, "Weather Warnings - Beijing") {
-		t.Fatalf("WarningInfo = %q, want to contain %q", out.WarningInfo, "Weather Warnings - Beijing")
-	}
-	if !strings.Contains(out.WarningInfo, "Warning Title: Test Warning") {
-		t.Fatalf("WarningInfo = %q, want to contain %q", out.WarningInfo, "Warning Title: Test Warning")
-	}
+	checkReport(t, out.WarningInfo, err, "Heavy rain", "Local agency", "minor (blue)", "11:00+08:00 to Not specified", "update", "Rain expected", "Stay inside", "Agency notice")
 }
 
 func TestHandleWeatherIndices_Defaults(t *testing.T) {

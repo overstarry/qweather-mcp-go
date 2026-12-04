@@ -9,9 +9,22 @@ MCP (Model Context Protocol) tool implementation for QWeather API.
 This project provides a series of QWeather API tools, including:
 
 - Real-time weather query
-- Weather forecast
+- Daily and hourly forecasts, minute-level precipitation and official weather alerts
 - Air quality query
 - Life indices query
+
+## Weather tools
+
+All four tools accept `cityName`. The server resolves the city with GeoAPI and sends latitude and longitude to QWeather. Times use the location's local time. Reports include the units and attribution supplied by QWeather.
+
+| MCP tool | Optional parameter | QWeather API |
+| --- | --- | --- |
+| `get-weather-now` | — | [Current weather](https://dev.qweather.com/en/docs/api/weather/weather-current/) |
+| `get-weather-forecast` | `days` accepts `3d` (default), `7d`, or `10d` | [Daily forecast](https://dev.qweather.com/en/docs/api/weather/weather-daily-forecast/) |
+| `get-hourly-forecast` | `hours` accepts `24h` (default), `72h`, or `168h` | [Hourly forecast](https://dev.qweather.com/en/docs/api/weather/weather-hourly-forecast/) |
+| `get-weather-warning` | — | [Current alerts](https://dev.qweather.com/en/docs/api/warning/weather-alert/) |
+
+**Migration note** — Daily forecasts now cover at most 10 days. Requests for `15d` and `30d` return a validation error. Update saved requests to use a supported duration. MCP tool names and output keys are unchanged. Go callers of the four client methods must pass latitude and longitude in place of the location ID and use the v1 response models.
 
 ## Running Methods
 
@@ -24,17 +37,17 @@ This project supports two running modes:
 
 The following environment variables need to be set before running:
 
-- `QWEATHER_API_BASE`: Base URL of QWeather API (e.g., `https://api.qweather.com`)
+- `QWEATHER_API_BASE`: Use `https://your-api-host`, replacing `your-api-host` with the [API Host](https://dev.qweather.com/en/docs/configuration/api-host/) from your QWeather console. Omit the trailing slash and endpoint path.
 - `QWEATHER_API_KEY`: QWeather API key
 
 ### Windows Running Method
 
-1. Edit the `run.bat` file to set your API key
+1. Copy `.env.example` to `.env` and set both variables
 2. Double-click to run the `run.bat` file or run `run.bat` in the command line
 
 ### Linux/Mac Running Method
 
-1. Edit the `.env` file to set your API key
+1. Copy `.env.example` to `.env` and set both variables
 2. Run the following commands:
 
 ```bash

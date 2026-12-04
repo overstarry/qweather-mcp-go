@@ -18,12 +18,12 @@ qweather-mcp-go is an MCP (Model Context Protocol) server implementation that pr
 - `go build -o qweather-mcp-go main.go` - Build binary
 
 ### Environment Setup
-- Copy `.env.example` to `.env` and set:
-  - `QWEATHER_API_BASE=https://api.qweather.com`
+- Replace `your-api-host` with the personal API Host from the QWeather console. Copy `.env.example` to `.env` and set:
+  - `QWEATHER_API_BASE=https://your-api-host`
   - `QWEATHER_API_KEY=your_api_key_here`
 - Or set environment variables directly:
   ```bash
-  export QWEATHER_API_BASE=https://api.qweather.com
+  export QWEATHER_API_BASE=https://your-api-host
   export QWEATHER_API_KEY=your_api_key_here
   ```
 
@@ -74,7 +74,7 @@ qweather-mcp-go is an MCP (Model Context Protocol) server implementation that pr
 3. **Life Indices Tools**: UV index, comfort level, clothing suggestions, etc.
 
 ### Error Handling
-- All API responses include status codes and error messages
+- Weather v1 and weatheralert v1 use HTTP status and response structure. GeoAPI, minutely precipitation and indices also use a body-level code.
 - Client includes configurable logging levels
 - Tools return proper MCP error responses for invalid inputs
 
@@ -93,5 +93,6 @@ qweather-mcp-go is an MCP (Model Context Protocol) server implementation that pr
 - MCP server uses the official `github.com/modelcontextprotocol/go-sdk v1.0.0` framework
 - API client includes configurable timeout (10s default) and logging levels
 - All tools validate input parameters and return structured MCP responses
-- City lookups use QWeather's geocoding API before querying weather data
+- Use GeoAPI coordinates (latitude first, two decimals) for `/weather/v1/{current,daily,hourly}` and `/weatheralert/v1/current`. Request local time and numeric days or hours.
+- Daily MCP options are `3d` (default), `7d`, and `10d`. Hourly options are `24h` (default), `72h`, and `168h`.
 - Transport modes: stdio (for MCP clients), SSE (HTTP server for real-time updates), and streamable HTTP (REST-like API server)

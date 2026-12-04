@@ -200,58 +200,38 @@ func TestGetCityCoordinates(t *testing.T) {
 	}
 }
 
-// TestGetWeatherNow tests real-time weather query
-func TestGetWeatherNow(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		response := WeatherNowResponse{
-			Code:       APICodeSuccess,
-			UpdateTime: "2024-01-01T12:00+08:00",
-		}
-		response.Now.Temp = "20"
-		response.Now.FeelsLike = "18"
-		response.Now.Text = "Sunny"
-		response.Now.WindDir = "North"
-		response.Now.WindScale = "3"
-		json.NewEncoder(w).Encode(response)
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "test-key")
-
-	weatherData, err := client.GetWeatherNow("101010100")
-	if err != nil {
-		t.Fatalf("GetWeatherNow failed: %v", err)
-	}
-
-	if weatherData.Code != APICodeSuccess {
-		t.Errorf("Expected code '%s', got '%s'", APICodeSuccess, weatherData.Code)
-	}
-
-	if weatherData.Now.Temp != "20" {
-		t.Errorf("Expected temp '20', got '%s'", weatherData.Now.Temp)
+func TestWeatherInvalidResponses(t *testing.T) {
+	for _, body := range []string{`{"code":"403"}`, `{"days":[],"hours":[]}`, `{"days":[{}],"hours":[{}],"alerts":[{}]}`, `{`} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+			defer server.Close()
+			client := NewClient(server.URL, "test-key")
+			if _, err := client.GetWeatherNow("1", "2"); err == nil {
+				t.Error("accepted invalid current weather")
+			}
+			if _, err := client.GetWeatherForecast("1", "2", "3d"); err == nil {
+				t.Error("accepted invalid daily forecast")
+			}
+			if _, err := client.GetHourlyForecast("1", "2", "24h"); err == nil {
+				t.Error("accepted invalid hourly forecast")
+			}
+			if _, err := client.GetWeatherWarning("1", "2"); err == nil {
+				t.Error("accepted invalid alerts")
+			}
+		})
 	}
 }
 
-// TestGetWeatherForecast tests weather forecast query
-func TestGetWeatherForecast(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		response := WeatherDailyResponse{
-			Code:       APICodeSuccess,
-			UpdateTime: "2024-01-01T12:00+08:00",
+func TestGetCityCoordinates_Invalid(t *testing.T) {
+	for _, lat := range []string{"", "NaN", "91", "23bad"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(LocationResponse{Code: "200", Location: []Location{{Lat: lat, Lon: "116"}}})
+		}))
+		_, _, _, err := NewClient(server.URL, "test-key").GetCityCoordinates("Beijing")
+		server.Close()
+		if err == nil {
+			t.Errorf("accepted invalid latitude %q", lat)
 		}
-		json.NewEncoder(w).Encode(response)
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "test-key")
-
-	forecastData, err := client.GetWeatherForecast("101010100", "3d")
-	if err != nil {
-		t.Fatalf("GetWeatherForecast failed: %v", err)
-	}
-
-	if forecastData.Code != APICodeSuccess {
-		t.Errorf("Expected code '%s', got '%s'", APICodeSuccess, forecastData.Code)
 	}
 }
 

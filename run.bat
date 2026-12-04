@@ -9,7 +9,7 @@ if not exist ".env" (
     echo Please create .env file and set necessary environment variables.
     echo Example:
     echo # QWeather API Configuration
-    echo QWEATHER_API_BASE=https://api.qweather.com
+    echo QWEATHER_API_BASE=https://your-api-host
     echo QWEATHER_API_KEY=your_api_key_here
     pause
     exit /b 1

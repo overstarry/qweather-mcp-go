@@ -22,7 +22,7 @@ type WeatherNowOutput struct {
 // WeatherForecastInput input parameters for get-weather-forecast tool
 type WeatherForecastInput struct {
 	CityName string `json:"cityName" jsonschema:"Name of the city to query weather forecast for (e.g. Beijing, New York, Tokyo)"`
-	Days     string `json:"days" jsonschema:"Number of forecast days. Valid values: 3d (3 days), 7d (7 days), 10d (10 days), 15d (15 days), or 30d (30 days)"`
+	Days     string `json:"days,omitempty" jsonschema:"Number of forecast days. Valid values: 3d (3 days), 7d (7 days), or 10d (10 days). Defaults to 3d."`
 }
 
 // WeatherForecastOutput output structure for get-weather-forecast tool
@@ -61,50 +61,60 @@ type WeatherWarningOutput struct {
 	WarningInfo string `json:"warningInfo" jsonschema:"Formatted weather warning information"`
 }
 
+func measurement(m api.Measurement) string {
+	if m.Value == nil {
+		return "N/A"
+	}
+	return fmt.Sprintf("%g%s", *m.Value, m.Unit)
+}
+
+func percent(v *float64) string {
+	if v == nil {
+		return "N/A"
+	}
+	return fmt.Sprintf("%.0f%%", *v*100)
+}
+
+func number(v *int) string {
+	if v == nil {
+		return "N/A"
+	}
+	return fmt.Sprint(*v)
+}
+
+func weatherReport(lines []string, meta api.WeatherMetadata) string {
+	return strings.Join(append(lines, meta.Attributions...), "\n")
+}
+
 func handleWeatherNow(client *api.Client, input WeatherNowInput) (WeatherNowOutput, error) {
 	if input.CityName == "" {
 		return WeatherNowOutput{}, fmt.Errorf("city name cannot be empty")
 	}
-	locationData, err := client.GetLocationByName(input.CityName)
+	lat, lon, cityInfo, err := client.GetCityCoordinates(input.CityName)
 	if err != nil {
-		return WeatherNowOutput{}, fmt.Errorf("failed to query city: %w", err)
+		return WeatherNowOutput{}, err
 	}
-
-	if locationData.Code != "200" {
-		return WeatherNowOutput{}, fmt.Errorf("failed to query city, API returned an error")
-	}
-
-	if len(locationData.Location) == 0 {
-		return WeatherNowOutput{}, fmt.Errorf("no matching city found")
-	}
-
-	cityID := locationData.Location[0].ID
-	cityInfo := locationData.Location[0]
-
-	weatherData, err := client.GetWeatherNow(cityID)
+	now, err := client.GetWeatherNow(lat, lon)
 	if err != nil {
 		return WeatherNowOutput{}, fmt.Errorf("failed to get real-time weather data: %w", err)
 	}
 
-	if weatherData.Code != "200" {
-		return WeatherNowOutput{}, fmt.Errorf("failed to get real-time weather data, API returned an error")
-	}
-
-	now := weatherData.Now
-	weatherText := make([]string, 0, 10)
-	weatherText = []string{
+	lines := []string{
 		fmt.Sprintf("Current Weather - %s (%s %s):", cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2),
-		fmt.Sprintf("Temperature: %s°C (Feels like: %s°C)", now.Temp, now.FeelsLike),
-		fmt.Sprintf("Weather Condition: %s", now.Text),
-		fmt.Sprintf("Wind Direction: %s Wind Force: %s", now.WindDir, now.WindScale),
-		fmt.Sprintf("Humidity: %s%%", now.Humidity),
-		fmt.Sprintf("Precipitation: %smm", now.Precip),
-		fmt.Sprintf("Pressure: %shPa", now.Pressure),
-		fmt.Sprintf("Visibility: %skm", now.Vis),
-		fmt.Sprintf("Last Updated: %s", weatherData.UpdateTime),
+		fmt.Sprintf("Temperature: %s (Feels like: %s)", measurement(now.Temperature), measurement(now.FeelsLike)),
+		"Weather Condition: " + now.Condition.Text,
+		fmt.Sprintf("Wind Direction: %s Wind Force: %s", now.Wind.Direction.Compass, number(now.Wind.Scale)),
+		"Humidity: " + percent(now.Humidity),
+		"Precipitation: " + measurement(now.Precipitation.Amount),
+		"Pressure: " + measurement(now.Pressure),
+		"Visibility: " + measurement(now.Visibility),
+		"Valid Time: " + now.ValidTime,
 	}
+	return WeatherNowOutput{WeatherInfo: weatherReport(lines, now.Metadata)}, nil
+}
 
-	return WeatherNowOutput{WeatherInfo: strings.Join(weatherText, "\n")}, nil
+func periodSummary(label string, period api.WeatherConditions) string {
+	return fmt.Sprintf("%s: %s, Wind: %s (Force %s), Precipitation: %s, Humidity: %s", label, period.Condition.Text, period.Wind.Direction.Compass, number(period.Wind.Scale), measurement(period.Precipitation.Amount), percent(period.Humidity))
 }
 
 func handleWeatherForecast(client *api.Client, input WeatherForecastInput) (WeatherForecastOutput, error) {
@@ -116,60 +126,30 @@ func handleWeatherForecast(client *api.Client, input WeatherForecastInput) (Weat
 		input.Days = "3d"
 	}
 
-	validDays := map[string]bool{"3d": true, "7d": true, "10d": true, "15d": true, "30d": true}
+	validDays := map[string]bool{"3d": true, "7d": true, "10d": true}
 	if !validDays[input.Days] {
-		return WeatherForecastOutput{}, fmt.Errorf("invalid days parameter: must be one of 3d, 7d, 10d, 15d, 30d")
+		return WeatherForecastOutput{}, fmt.Errorf("invalid days parameter: must be one of 3d, 7d, 10d")
 	}
 
-	locationData, err := client.GetLocationByName(input.CityName)
+	lat, lon, cityInfo, err := client.GetCityCoordinates(input.CityName)
 	if err != nil {
-		return WeatherForecastOutput{}, fmt.Errorf("failed to query city: %w", err)
+		return WeatherForecastOutput{}, err
 	}
-
-	if locationData.Code != "200" {
-		return WeatherForecastOutput{}, fmt.Errorf("failed to query city, API returned an error")
-	}
-
-	if len(locationData.Location) == 0 {
-		return WeatherForecastOutput{}, fmt.Errorf("no matching city found")
-	}
-
-	cityID := locationData.Location[0].ID
-	cityInfo := locationData.Location[0]
-
-	weatherData, err := client.GetWeatherForecast(cityID, input.Days)
+	weatherData, err := client.GetWeatherForecast(lat, lon, input.Days)
 	if err != nil {
 		return WeatherForecastOutput{}, fmt.Errorf("failed to get weather forecast data: %w", err)
 	}
 
-	if weatherData.Code != "200" {
-		return WeatherForecastOutput{}, fmt.Errorf("failed to get weather forecast data, API returned an error")
+	lines := []string{fmt.Sprintf("%s Day Weather Forecast - %s (%s %s):", strings.TrimSuffix(input.Days, "d"), cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2)}
+	for _, day := range weatherData.Days {
+		date, _, _ := strings.Cut(day.ForecastStartTime, "T")
+		lines = append(lines, "Date: "+date,
+			fmt.Sprintf("Temperature: %s ~ %s", measurement(day.TemperatureMin), measurement(day.TemperatureMax)),
+			periodSummary("Day", day.Daytime), periodSummary("Night", day.Nighttime),
+			fmt.Sprintf("Sunrise: %s  Sunset: %s", day.Astro.Sunrise, day.Astro.Sunset),
+			"Max UV Index: "+number(day.UVIndexMax), "---")
 	}
-
-	forecastText := make([]string, 0, len(weatherData.Daily)*10+3)
-	forecastText = append(forecastText,
-		fmt.Sprintf("%s Day Weather Forecast - %s (%s %s):", strings.Replace(input.Days, "d", "", -1), cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2),
-		fmt.Sprintf("Last Updated: %s", weatherData.UpdateTime),
-		"",
-	)
-
-	for _, day := range weatherData.Daily {
-		dayForecast := []string{
-			fmt.Sprintf("Date: %s", day.FxDate),
-			fmt.Sprintf("Temperature: %s°C ~ %s°C", day.TempMin, day.TempMax),
-			fmt.Sprintf("Day: %s", day.TextDay),
-			fmt.Sprintf("Night: %s", day.TextNight),
-			fmt.Sprintf("Sunrise: %s  Sunset: %s", day.Sunrise, day.Sunset),
-			fmt.Sprintf("Precipitation: %smm", day.Precip),
-			fmt.Sprintf("Humidity: %s%%", day.Humidity),
-			fmt.Sprintf("Wind: Day-%s(Force %s), Night-%s(Force %s)", day.WindDirDay, day.WindScaleDay, day.WindDirNight, day.WindScaleNight),
-			fmt.Sprintf("UV Index: %s", day.UvIndex),
-			"---",
-		}
-		forecastText = append(forecastText, strings.Join(dayForecast, "\n"))
-	}
-
-	return WeatherForecastOutput{ForecastInfo: strings.Join(forecastText, "\n")}, nil
+	return WeatherForecastOutput{ForecastInfo: weatherReport(lines, weatherData.Metadata)}, nil
 }
 
 func handleMinutelyPrecipitation(client *api.Client, input MinutelyPrecipitationInput) (MinutelyPrecipitationOutput, error) {
@@ -238,62 +218,28 @@ func handleHourlyForecast(client *api.Client, input HourlyForecastInput) (Hourly
 		return HourlyForecastOutput{}, fmt.Errorf("invalid hours parameter: must be one of 24h, 72h, 168h")
 	}
 
-	locationData, err := client.GetLocationByName(input.CityName)
+	lat, lon, cityInfo, err := client.GetCityCoordinates(input.CityName)
 	if err != nil {
-		return HourlyForecastOutput{}, fmt.Errorf("failed to query city: %w", err)
+		return HourlyForecastOutput{}, err
 	}
-
-	if locationData.Code != "200" {
-		return HourlyForecastOutput{}, fmt.Errorf("failed to query city, API returned an error")
-	}
-
-	if len(locationData.Location) == 0 {
-		return HourlyForecastOutput{}, fmt.Errorf("no matching city found")
-	}
-
-	cityID := locationData.Location[0].ID
-	cityInfo := locationData.Location[0]
-
-	hourlyData, err := client.GetHourlyForecast(cityID, input.Hours)
+	hourlyData, err := client.GetHourlyForecast(lat, lon, input.Hours)
 	if err != nil {
 		return HourlyForecastOutput{}, fmt.Errorf("failed to get hourly weather forecast data: %w", err)
 	}
 
-	if hourlyData.Code != "200" {
-		return HourlyForecastOutput{}, fmt.Errorf("failed to get hourly weather forecast data, API returned an error")
+	lines := []string{fmt.Sprintf("%s Hour Weather Forecast - %s (%s %s):", strings.TrimSuffix(input.Hours, "h"), cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2)}
+	for _, hour := range hourlyData.Hours {
+		lines = append(lines, "Time: "+hour.ForecastTime,
+			"Temperature: "+measurement(hour.Temperature),
+			"Weather: "+hour.Condition.Text,
+			fmt.Sprintf("Wind Direction: %s (Force %s, %s)", hour.Wind.Direction.Compass, number(hour.Wind.Scale), measurement(hour.Wind.Speed)),
+			"Humidity: "+percent(hour.Humidity),
+			"Precipitation: "+measurement(hour.Precipitation.Amount),
+			"Pressure: "+measurement(hour.Pressure),
+			"Cloud Cover: "+percent(hour.CloudCover),
+			"Dew Point: "+measurement(hour.DewPoint), "---")
 	}
-
-	hourlyText := []string{
-		fmt.Sprintf("%s Hour Weather Forecast - %s (%s %s):", strings.Replace(input.Hours, "h", "", -1), cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2),
-		fmt.Sprintf("Last Updated: %s", hourlyData.UpdateTime),
-		"",
-	}
-
-	for _, hour := range hourlyData.Hourly {
-		timeStr := strings.Split(strings.Split(hour.FxTime, "T")[1], "+")[0]
-		hourForecast := []string{
-			fmt.Sprintf("Time: %s", timeStr),
-			fmt.Sprintf("Temperature: %s°C", hour.Temp),
-			fmt.Sprintf("Weather: %s", hour.Text),
-			fmt.Sprintf("Wind Direction: %s (Force %s, %skm/h)", hour.WindDir, hour.WindScale, hour.WindSpeed),
-			fmt.Sprintf("Humidity: %s%%", hour.Humidity),
-			fmt.Sprintf("Precipitation: %smm", hour.Precip),
-			fmt.Sprintf("Pressure: %shPa", hour.Pressure),
-		}
-
-		if hour.Cloud != "" {
-			hourForecast = append(hourForecast, fmt.Sprintf("Cloud Cover: %s%%", hour.Cloud))
-		}
-
-		if hour.Dew != "" {
-			hourForecast = append(hourForecast, fmt.Sprintf("Dew Point: %s°C", hour.Dew))
-		}
-
-		hourForecast = append(hourForecast, "---")
-		hourlyText = append(hourlyText, strings.Join(hourForecast, "\n"))
-	}
-
-	return HourlyForecastOutput{HourlyInfo: strings.Join(hourlyText, "\n")}, nil
+	return HourlyForecastOutput{HourlyInfo: weatherReport(lines, hourlyData.Metadata)}, nil
 }
 
 func handleWeatherWarning(client *api.Client, input WeatherWarningInput) (WeatherWarningOutput, error) {
@@ -301,67 +247,53 @@ func handleWeatherWarning(client *api.Client, input WeatherWarningInput) (Weathe
 		return WeatherWarningOutput{}, fmt.Errorf("city name cannot be empty")
 	}
 
-	locationData, err := client.GetLocationByName(input.CityName)
+	lat, lon, cityInfo, err := client.GetCityCoordinates(input.CityName)
 	if err != nil {
-		return WeatherWarningOutput{}, fmt.Errorf("failed to query city: %w", err)
+		return WeatherWarningOutput{}, err
 	}
-
-	if locationData.Code != "200" {
-		return WeatherWarningOutput{}, fmt.Errorf("failed to query city, API returned an error")
-	}
-
-	if len(locationData.Location) == 0 {
-		return WeatherWarningOutput{}, fmt.Errorf("no matching city found")
-	}
-
-	cityID := locationData.Location[0].ID
-	cityInfo := locationData.Location[0]
-
-	warningData, err := client.GetWeatherWarning(cityID)
+	warningData, err := client.GetWeatherWarning(lat, lon)
 	if err != nil {
 		return WeatherWarningOutput{}, fmt.Errorf("failed to get weather warning data: %w", err)
 	}
 
-	if warningData.Code != "200" {
-		return WeatherWarningOutput{}, fmt.Errorf("failed to get weather warning data, API returned an error")
-	}
-
-	if len(warningData.Warning) == 0 {
+	if len(warningData.Alerts) == 0 {
 		warningInfo := fmt.Sprintf("Currently %s (%s %s) has no active weather warnings", cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2)
-		return WeatherWarningOutput{WarningInfo: warningInfo}, nil
+		return WeatherWarningOutput{WarningInfo: weatherReport([]string{warningInfo}, warningData.Metadata)}, nil
 	}
 
 	warningText := []string{
 		fmt.Sprintf("Weather Warnings - %s (%s %s):", cityInfo.Name, cityInfo.Adm1, cityInfo.Adm2),
-		fmt.Sprintf("Last Updated: %s", warningData.UpdateTime),
 		"",
 	}
 
-	for _, warning := range warningData.Warning {
-		startTime := warning.StartTime
+	for _, warning := range warningData.Alerts {
+		startTime := warning.EffectiveTime
 		if startTime == "" {
 			startTime = "Not specified"
 		}
-		endTime := warning.EndTime
+		endTime := warning.ExpireTime
 		if endTime == "" {
 			endTime = "Not specified"
 		}
 
 		warningInfo := []string{
-			fmt.Sprintf("Warning Title: %s", warning.Title),
-			fmt.Sprintf("Issuing Agency: %s", warning.Sender),
-			fmt.Sprintf("Publication Time: %s", warning.PubTime),
-			fmt.Sprintf("Warning Type: %s", warning.TypeName),
-			fmt.Sprintf("Severity: %s (%s)", warning.Severity, warning.SeverityColor),
+			fmt.Sprintf("Warning Title: %s", warning.Headline),
+			fmt.Sprintf("Issuing Agency: %s", warning.SenderName),
+			fmt.Sprintf("Publication Time: %s", warning.IssuedTime),
+			fmt.Sprintf("Warning Type: %s", warning.EventType.Name),
+			fmt.Sprintf("Severity: %s (%s)", warning.Severity, warning.Color.Code),
 			fmt.Sprintf("Valid Period: %s to %s", startTime, endTime),
-			fmt.Sprintf("Status: %s", warning.Status),
-			fmt.Sprintf("Details: %s", warning.Text),
-			"---",
+			fmt.Sprintf("Message Type: %s", warning.MessageType.Code),
+			fmt.Sprintf("Details: %s", warning.Description),
 		}
-		warningText = append(warningText, strings.Join(warningInfo, "\n"))
+		if warning.Instruction != "" {
+			warningInfo = append(warningInfo, "Instructions: "+warning.Instruction)
+		}
+		warningText = append(warningText, warningInfo...)
+		warningText = append(warningText, "---")
 	}
 
-	return WeatherWarningOutput{WarningInfo: strings.Join(warningText, "\n")}, nil
+	return WeatherWarningOutput{WarningInfo: weatherReport(warningText, warningData.Metadata)}, nil
 }
 
 // RegisterWeatherTools Register weather-related tools
@@ -381,7 +313,7 @@ func RegisterWeatherTools(s *mcp.Server, client *api.Client) {
 	// Weather forecast tool
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get-weather-forecast",
-		Description: "Weather forecast API provides detailed weather predictions for cities worldwide, supporting forecasts from 3 to 30 days. Available data includes: sunrise/sunset times, moonrise/moonset times, temperature range, weather conditions, wind direction and speed, relative humidity, precipitation, atmospheric pressure, cloud cover, and UV index. Forecasts are updated daily to ensure accuracy.",
+		Description: "Daily weather for 3, 7, or 10 days, including temperature range, sunrise, sunset, maximum UV index, and daytime and nighttime conditions.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input WeatherForecastInput) (*mcp.CallToolResult, WeatherForecastOutput, error) {
 		out, err := handleWeatherForecast(client, input)
 		if err != nil {
@@ -405,7 +337,7 @@ func RegisterWeatherTools(s *mcp.Server, client *api.Client) {
 	// Hourly weather forecast tool
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get-hourly-forecast",
-		Description: "Hourly weather forecast API provides detailed weather information for the next 24-168 hours for cities worldwide. Available data includes: temperature, weather conditions, wind force, wind speed, wind direction, relative humidity, atmospheric pressure, precipitation probability, dew point temperature, and cloud cover. Forecast data is updated hourly to ensure accuracy.",
+		Description: "Hourly weather for 24, 72, or 168 hours, including temperature, conditions, wind, humidity, precipitation, pressure, dew point and cloud cover.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input HourlyForecastInput) (*mcp.CallToolResult, HourlyForecastOutput, error) {
 		out, err := handleHourlyForecast(client, input)
 		if err != nil {

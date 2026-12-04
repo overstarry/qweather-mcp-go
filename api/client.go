@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -174,53 +176,95 @@ func (c *Client) GetCityCoordinates(cityName string) (lat, lon string, cityInfo 
 	}
 
 	info := &locationData.Location[0]
-	// Format coordinates, keep up to 2 decimal places
-	latF := 0.0
-	lonF := 0.0
-	fmt.Sscanf(info.Lat, "%f", &latF)
-	fmt.Sscanf(info.Lon, "%f", &lonF)
+	latF, latErr := strconv.ParseFloat(info.Lat, 64)
+	lonF, lonErr := strconv.ParseFloat(info.Lon, 64)
+	if latErr != nil || lonErr != nil || math.IsNaN(latF) || math.IsNaN(lonF) || math.Abs(latF) > 90 || math.Abs(lonF) > 180 {
+		return "", "", nil, fmt.Errorf("invalid city coordinates")
+	}
 	lat = fmt.Sprintf("%.2f", latF)
 	lon = fmt.Sprintf("%.2f", lonF)
 
 	return lat, lon, info, nil
 }
 
-// GetWeatherNow Get real-time weather
-func (c *Client) GetWeatherNow(locationID string) (*WeatherNowResponse, error) {
-	params := map[string]string{
-		"location": locationID,
+func (c *Client) requestWeather(path, lat, lon string, params map[string]string, result any) error {
+	if params == nil {
+		params = make(map[string]string)
 	}
-
-	data, err := c.MakeRequest("/v7/weather/now", params)
+	params["localTime"] = "true"
+	data, err := c.MakeRequest(path+"/"+lat+"/"+lon, params)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	var response WeatherNowResponse
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("failed to parse real-time weather data: %w", err)
+	if err := json.Unmarshal(data, result); err != nil {
+		return fmt.Errorf("decode %s: %w", path, err)
 	}
-
-	return &response, nil
+	return nil
 }
 
-// GetWeatherForecast Get weather forecast
-func (c *Client) GetWeatherForecast(locationID, days string) (*WeatherDailyResponse, error) {
-	params := map[string]string{
-		"location": locationID,
-	}
-
-	data, err := c.MakeRequest(fmt.Sprintf("/v7/weather/%s", days), params)
-	if err != nil {
+func (c *Client) GetWeatherNow(lat, lon string) (*WeatherNowResponse, error) {
+	var result WeatherNowResponse
+	if err := c.requestWeather("/weather/v1/current", lat, lon, nil, &result); err != nil {
 		return nil, err
 	}
-
-	var response WeatherDailyResponse
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("failed to parse weather forecast data: %w", err)
+	if result.ValidTime == "" || result.Temperature.Value == nil {
+		return nil, fmt.Errorf("incomplete current weather response")
 	}
+	return &result, nil
+}
 
-	return &response, nil
+func (c *Client) GetWeatherForecast(lat, lon, days string) (*WeatherDailyResponse, error) {
+	if days != "3d" && days != "7d" && days != "10d" {
+		return nil, fmt.Errorf("invalid forecast days: %s", days)
+	}
+	var result WeatherDailyResponse
+	if err := c.requestWeather("/weather/v1/daily", lat, lon, map[string]string{"days": strings.TrimSuffix(days, "d")}, &result); err != nil {
+		return nil, err
+	}
+	if len(result.Days) == 0 {
+		return nil, fmt.Errorf("empty daily forecast")
+	}
+	for _, day := range result.Days {
+		if day.ForecastStartTime == "" || day.TemperatureMin.Value == nil || day.TemperatureMax.Value == nil {
+			return nil, fmt.Errorf("incomplete daily forecast")
+		}
+	}
+	return &result, nil
+}
+
+func (c *Client) GetHourlyForecast(lat, lon, hours string) (*HourlyResponse, error) {
+	if hours != "24h" && hours != "72h" && hours != "168h" {
+		return nil, fmt.Errorf("invalid forecast hours: %s", hours)
+	}
+	var result HourlyResponse
+	if err := c.requestWeather("/weather/v1/hourly", lat, lon, map[string]string{"hours": strings.TrimSuffix(hours, "h")}, &result); err != nil {
+		return nil, err
+	}
+	if len(result.Hours) == 0 {
+		return nil, fmt.Errorf("empty hourly forecast")
+	}
+	for _, hour := range result.Hours {
+		if hour.ForecastTime == "" || hour.Temperature.Value == nil {
+			return nil, fmt.Errorf("incomplete hourly forecast")
+		}
+	}
+	return &result, nil
+}
+
+func (c *Client) GetWeatherWarning(lat, lon string) (*WarningResponse, error) {
+	var result WarningResponse
+	if err := c.requestWeather("/weatheralert/v1/current", lat, lon, nil, &result); err != nil {
+		return nil, err
+	}
+	if result.Alerts == nil && !result.Metadata.ZeroResult {
+		return nil, fmt.Errorf("missing weather alerts")
+	}
+	for _, alert := range result.Alerts {
+		if alert.Headline == "" && alert.Description == "" && alert.EventType.Name == "" {
+			return nil, fmt.Errorf("incomplete weather alert")
+		}
+	}
+	return &result, nil
 }
 
 // GetMinutelyPrecipitation Get minutely precipitation forecast
@@ -237,44 +281,6 @@ func (c *Client) GetMinutelyPrecipitation(location string) (*MinutelyResponse, e
 	var response MinutelyResponse
 	if err := json.Unmarshal(data, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse minutely precipitation data: %w", err)
-	}
-
-	return &response, nil
-}
-
-// GetHourlyForecast Get hourly weather forecast
-func (c *Client) GetHourlyForecast(locationID, hours string) (*HourlyResponse, error) {
-	params := map[string]string{
-		"location": locationID,
-	}
-
-	data, err := c.MakeRequest(fmt.Sprintf("/v7/weather/%s", hours), params)
-	if err != nil {
-		return nil, err
-	}
-
-	var response HourlyResponse
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("failed to parse hourly weather data: %w", err)
-	}
-
-	return &response, nil
-}
-
-// GetWeatherWarning Get weather warnings
-func (c *Client) GetWeatherWarning(locationID string) (*WarningResponse, error) {
-	params := map[string]string{
-		"location": locationID,
-	}
-
-	data, err := c.MakeRequest("/v7/warning/now", params)
-	if err != nil {
-		return nil, err
-	}
-
-	var response WarningResponse
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("failed to parse weather warning data: %w", err)
 	}
 
 	return &response, nil

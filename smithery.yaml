@@ -20,5 +20,5 @@ startCommand:
         type: string
         description: QWeather API key
   exampleConfig:
-    qweatherApiBase: https://api.qweather.com
+    qweatherApiBase: https://your-api-host
     qweatherApiKey: your_api_key_here
